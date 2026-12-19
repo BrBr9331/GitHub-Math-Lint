@@ -1,0 +1,85 @@
+{
+  "name": "github-math-lint",
+  "displayName": "GitHub 公式边界检查",
+  "description": "检查不会被 GitHub 渲染的 Markdown 公式：$ 边界、$$ 块空行、下划线强调、\\lVert 范数、反斜杠命令等；支持一键修复与 GitHub API 校验。",
+  "version": "0.12.0",
+  "publisher": "BrBr9331",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Linters"
+  ],
+  "keywords": [
+    "markdown",
+    "math",
+    "latex",
+    "github",
+    "katex",
+    "mathjax",
+    "linter",
+    "preview"
+  ],
+  "activationEvents": [
+    "onLanguage:markdown"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "githubMathLint.showIssues",
+        "title": "公式检查：列出当前文件的问题（可跳转）"
+      },
+      {
+        "command": "githubMathLint.fixFile",
+        "title": "公式检查：修复当前文件全部问题"
+      },
+      {
+        "command": "githubMathLint.verifyWithGitHub",
+        "title": "公式检查：用 GitHub API 校验当前文件"
+      }
+    ],
+    "configuration": {
+      "title": "GitHub 公式边界检查",
+      "properties": {
+        "githubMathLint.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "打开 Markdown 文件时自动检查行内公式边界。"
+        },
+        "githubMathLint.ignoreGlobs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "不检查的文件通配符，例如 **/paper/** 或 **/drafts/*.md。这些规则只对「Markdown 发到 GitHub」成立，给 LaTeX / PPT 用的草稿可以排除。"
+        },
+        "githubMathLint.githubToken": {
+          "type": "string",
+          "default": "",
+          "description": "调用 GitHub Markdown API 校验时使用的 token。留空则匿名请求，每小时 60 次。"
+        },
+        "githubMathLint.alertOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "保存文件时，如果存在会让 GitHub 不渲染的公式，弹一次提醒（同一数量只弹一次）。"
+        },
+        "githubMathLint.highlightLines": {
+          "type": "boolean",
+          "default": true,
+          "description": "给有问题的整行加浅色底，并在右侧滚动条标出位置，便于长文档定位。"
+        }
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BrBr9331/default.git"
+  },
+  "bugs": {
+    "url": "https://github.com/BrBr9331/default/issues"
+  },
+  "homepage": "https://github.com/BrBr9331/default#readme"
+}
