@@ -76,11 +76,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/BrBr9331/github-math-lint.git"
+    "url": "https://github.com/BrBr9331/GitHub-Math-Lint.git"
   },
   "bugs": {
-    "url": "https://github.com/BrBr9331/github-math-lint/issues"
+    "url": "https://github.com/BrBr9331/GitHub-Math-Lint/issues"
   },
-  "homepage": "https://github.com/BrBr9331/github-math-lint#readme",
+  "homepage": "https://github.com/BrBr9331/GitHub-Math-Lint#readme",
   "icon": "icon.png"
 }

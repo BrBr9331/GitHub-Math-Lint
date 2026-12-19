@@ -2,7 +2,7 @@
 
 Check Markdown math for constructs that GitHub's renderer mangles even though local KaTeX/MathJax previews look fine: `$` boundaries, `$$` block spacing, underscore emphasis, `\lVert` norms, backslash escapes, HTML block spacing, and more.
 
-**Install:** search "GitHub Math Lint" in the VS Code Extensions view (extension ID: `BrBr9331.github-math-lint`), or install from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=BrBr9331.github-math-lint). Standalone `.vsix` packages are attached to [Releases](https://github.com/BrBr9331/github-math-lint/releases).
+**Install:** search "GitHub Math Lint" in the VS Code Extensions view (extension ID: `BrBr9331.github-math-lint`), or install from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=BrBr9331.github-math-lint). Standalone `.vsix` packages are attached to [Releases](https://github.com/BrBr9331/GitHub-Math-Lint/releases).
 
 **Features**
 
