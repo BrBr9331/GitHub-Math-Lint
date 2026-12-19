@@ -1,8 +1,8 @@
 {
   "name": "github-math-lint",
-  "displayName": "GitHub 公式边界检查",
+  "displayName": "GitHub Math Lint",
   "description": "检查不会被 GitHub 渲染的 Markdown 公式：$ 边界、$$ 块空行、下划线强调、\\lVert 范数、反斜杠命令等；支持一键修复与 GitHub API 校验。",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "publisher": "BrBr9331",
   "license": "MIT",
   "engines": {
@@ -81,5 +81,6 @@
   "bugs": {
     "url": "https://github.com/BrBr9331/default/issues"
   },
-  "homepage": "https://github.com/BrBr9331/default#readme"
+  "homepage": "https://github.com/BrBr9331/default#readme",
+  "icon": "icon.png"
 }
