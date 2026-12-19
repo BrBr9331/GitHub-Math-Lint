@@ -924,7 +924,7 @@ function decodeEntities(s) {
 
 function activate(context) {
     diagnostics = vscode.languages.createDiagnosticCollection('githubMathLint');
-    output = vscode.window.createOutputChannel('GitHub 公式边界检查');
+    output = vscode.window.createOutputChannel('GitHub Math Lint');
 
     statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
     statusItem.command = 'githubMathLint.showIssues';

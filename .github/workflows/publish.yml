@@ -6,7 +6,7 @@ on:
     types: [published]
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
 
 jobs:
@@ -17,5 +17,32 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - name: Check release tag matches package.json version
+        if: github.event_name == 'release'
+        run: |
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          TAG="${{ github.event.release.tag_name }}"
+          if [ "${TAG#v}" != "$PKG_VERSION" ]; then
+            echo "Release tag '${TAG}' does not match package.json version '${PKG_VERSION}'. Create the release with tag v${PKG_VERSION}."
+            exit 1
+          fi
+
+      - name: Package extension (.vsix)
+        run: npx --yes @vscode/vsce@latest package -o github-math-lint.vsix
+
       - name: Publish to Visual Studio Marketplace
         run: npx --yes @vscode/vsce@latest publish --oidc
+
+      - name: Upload .vsix as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: github-math-lint-vsix
+          path: github-math-lint.vsix
+          if-no-files-found: error
+
+      - name: Attach .vsix to GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" github-math-lint.vsix --clobber
