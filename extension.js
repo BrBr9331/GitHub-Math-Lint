@@ -290,6 +290,9 @@ function scanInnerSpace(lines) {
 }
 
 function convNormMath(s) {
+    // 没有 \| 的公式不要去动：手写的 \lVert...\rVert 后接空格 + 下标本来合法，
+    // 不能因为归一化把 "\rVert _2" 改成 "\rVert_2" 而误报成「用了 \|」。
+    if (!s.includes('\\|')) return s;
     s = s.replace(/\\left\\\|/g, '\\left\\lVert').replace(/\\right\\\|/g, '\\right\\rVert');
     const parts = s.split('\\|');
     if (parts.length % 2 === 0) return s;
