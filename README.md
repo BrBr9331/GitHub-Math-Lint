@@ -7,7 +7,7 @@ Check Markdown math for constructs that GitHub's renderer mangles even though lo
 **Features**
 
 - Inline diagnostics, whole-line highlight, overview ruler markers, status bar counter, save-time reminder
-- Quick fixes (`Ctrl+.`): add spaces around `$`, add blank lines around `$$`, convert `\|` to `\lVert...\rVert`, escape problem underscores
+- Quick fixes (`Ctrl+.`): add spaces around `$`, add blank lines around `$$`, remove blank lines inside `$$` blocks, merge a lone `=` line back into a neighboring math line, convert `\|` to `\lVert...\rVert`, escape problem underscores
 - Verify a file against the real GitHub Markdown API
 - Pure local JavaScript, no dependencies, no telemetry
 
@@ -51,6 +51,16 @@ $$
 ```
 
 上面这段会整体变成一个段落，公式不渲染。把 `$$` 前后各加一个空行即可。
+
+**块内 Markdown 语法类：**
+
+GitHub 先按 Markdown 块语法把公式切开，再交给 MathJax 渲染。`$$` 块内部只要出现会被 Markdown 当成块语法的行，整块就会被截断，显示成原文甚至标题：
+
+- 空行（块内不能有空行）；
+- 只由 `=` 或 `-` 组成的行——多行矩阵推导把等号单独放一行最常见，把 `=` 接到上一行或下一行即可；
+- 行首为 `# `、`>`、`- ` / `* ` / `+ ` / `1. ` / `1) `、三个反引号或 `~~~`（代码围栏）、`***` / `___` 或 HTML 块标签的行。
+
+插件会标出这些行，并对「块内空行」和「独占一行的 `=`」提供快速修复。
 
 **反斜杠命令类：**
 
@@ -112,7 +122,7 @@ $$ 这里不渲染 $$
 | 右下角状态栏 | `⚠ 公式 3`（黄底）；点一下弹出清单，选中即跳转 |
 | 保存时 | 弹一次提醒，按钮是「查看 / 不再提示」；数量没变化不重复弹 |
 
-`Ctrl+.` 可用的快速修复：补空格、**在公式块前后补空行**、把 `<details>` 里的 `$$` 改成行内 `$\displaystyle …$`。
+`Ctrl+.` 可用的快速修复：补空格、**在公式块前后补空行**、**删掉公式块内空行**、**把独占一行的 `=` 拼回相邻公式行**、把 `<details>` 里的 `$$` 改成行内 `$\displaystyle …$`。
 
 - `Ctrl+.` → 「补空格，让 GitHub 渲染这个公式」
 - 命令面板 → 「公式检查：列出当前文件的问题（可跳转）」

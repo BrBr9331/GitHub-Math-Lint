@@ -216,6 +216,65 @@ function scanBlockSpacing(lines) {
     return out;
 }
 
+function blockConflictKind(line) {
+    if (/^[ \t]*$/.test(line)) return 'blank';
+    if (/^ {0,3}(`{3,}|~{3,})/.test(line)) return 'fence';
+    if (/^ {0,3}=+[ \t]*$/.test(line)) return 'setext-eq';
+    if (/^ {0,3}-+[ \t]*$/.test(line)) return 'rule';
+    if (/^ {0,3}(?:\*[ \t]*){3,}$/.test(line) || /^ {0,3}(?:_[ \t]*){3,}$/.test(line)) return 'rule';
+    if (/^ {0,3}#{1,6}(?:[ \t]|$)/.test(line)) return 'heading';
+    if (/^ {0,3}>/.test(line)) return 'quote';
+    if (/^ {0,3}[-+*][ \t]+\S/.test(line)) return 'list';
+    if (/^ {0,3}1[.)][ \t]+\S/.test(line)) return 'list';
+    if (
+        /^ {0,3}(?:<!--|<\?|<!\[CDATA\[|<![A-Za-z]|<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[ \t/>]|$))/i.test(
+            line
+        )
+    )
+        return 'html';
+    return null;
+}
+
+function scanBlockConflicts(lines) {
+    const out = [];
+    let fence = null;
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const m = /^[ \t]*(`{3,}|~{3,})/.exec(line);
+        if (fence === null && m) {
+            fence = m[1];
+            continue;
+        }
+        if (fence !== null) {
+            if (m && m[1][0] === fence[0] && m[1].length >= fence.length) fence = null;
+            continue;
+        }
+        if (line.trim() !== '$$') continue;
+        let j = i + 1;
+        while (j < lines.length && lines[j].trim() !== '$$') {
+            const kind = blockConflictKind(lines[j]);
+            if (kind) out.push({ line: j, kind });
+            j++;
+        }
+        i = j;
+    }
+    return out;
+}
+
+function blockConflictMessage(kind) {
+    if (kind === 'blank') return '公式块内部不能有空行，GitHub 会把 $$ 块拆成两段，整块公式变成原文';
+    if (kind === 'setext-eq')
+        return '公式块里单独一行的 = 会被 Markdown 当成标题下划线，整块公式变原文（把 = 接到上一行或下一行）';
+    if (kind === 'rule')
+        return '公式块里单独一行的 - / *** / ___ 会被 Markdown 当成标题下划线或分隔线，整块公式变原文';
+    if (kind === 'heading') return '公式行以 # 开头会被当成 Markdown 标题，整块公式变原文';
+    if (kind === 'quote') return '公式行以 > 开头会被当成 Markdown 引用块，整块公式变原文';
+    if (kind === 'list') return '公式行以列表标记开头会被当成 Markdown 列表，整块公式变原文';
+    if (kind === 'fence') return '公式行以代码围栏开头会截断 $$ 公式块，整块公式变原文';
+    if (kind === 'html') return '公式行以 HTML 块开头会截断 $$ 公式块，整块公式变原文';
+    return '公式块里出现了会被 Markdown 当成块语法的行，整块公式会变原文';
+}
+
 function detailsReplacement(lines, start, end) {
     const content = [];
     for (let i = start + 1; i < end; i++) {
@@ -704,6 +763,17 @@ function refresh(doc) {
         out.push(d);
     }
 
+    for (const it of scanBlockConflicts(lines)) {
+        const d = new vscode.Diagnostic(
+            new vscode.Range(it.line, 0, it.line, lines[it.line].length),
+            blockConflictMessage(it.kind),
+            vscode.DiagnosticSeverity.Warning
+        );
+        d.source = SOURCE;
+        d.code = 'blockmd';
+        out.push(d);
+    }
+
     const details = scanDetails(lines);
     for (const it of details.issues) {
         const d = new vscode.Diagnostic(
@@ -772,6 +842,7 @@ function kindLabel(code) {
     if (code === 'unclosed') return '未闭合';
     if (code === 'numbreak') return '编号项';
     if (code === 'norm') return '范数';
+    if (code === 'blockmd') return '块内标记';
     return '问题';
 }
 
@@ -1027,6 +1098,63 @@ function activate(context) {
                         });
                         continue;
                     }
+                    if (diag.code === 'blockmd') {
+                        const lines = [];
+                        for (let i = 0; i < doc.lineCount; i++) lines.push(doc.lineAt(i).text);
+                        const it = scanBlockConflicts(lines).find((x) => x.line === ln);
+                        if (!it) continue;
+                        if (it.kind === 'blank') {
+                            const edit = new vscode.WorkspaceEdit();
+                            if (ln + 1 < doc.lineCount) {
+                                edit.delete(doc.uri, new vscode.Range(ln, 0, ln + 1, 0));
+                            } else {
+                                edit.delete(doc.uri, new vscode.Range(ln, 0, ln, lines[ln].length));
+                            }
+                            actions.push({
+                                title: '删掉公式块里的空行',
+                                kind: vscode.CodeActionKind.QuickFix,
+                                diagnostics: [diag],
+                                edit,
+                                isPreferred: true
+                            });
+                            continue;
+                        }
+                        if (it.kind === 'setext-eq') {
+                            const mark = lines[ln].trim();
+                            const prev = ln > 0 ? lines[ln - 1] : '';
+                            const next = ln + 1 < lines.length ? lines[ln + 1] : '';
+                            if (prev.trim() && prev.trim() !== '$$') {
+                                const edit = new vscode.WorkspaceEdit();
+                                edit.replace(
+                                    doc.uri,
+                                    new vscode.Range(ln - 1, prev.length, ln, lines[ln].length),
+                                    mark
+                                );
+                                actions.push({
+                                    title: '把 = 拼到上一行末尾',
+                                    kind: vscode.CodeActionKind.QuickFix,
+                                    diagnostics: [diag],
+                                    edit,
+                                    isPreferred: true
+                                });
+                                continue;
+                            }
+                            if (next.trim() && next.trim() !== '$$') {
+                                const edit = new vscode.WorkspaceEdit();
+                                edit.replace(doc.uri, new vscode.Range(ln, 0, ln + 1, next.length), mark + next);
+                                actions.push({
+                                    title: '把 = 拼到下一行开头',
+                                    kind: vscode.CodeActionKind.QuickFix,
+                                    diagnostics: [diag],
+                                    edit,
+                                    isPreferred: true
+                                });
+                                continue;
+                            }
+                        }
+                        // 其他块标记行涉及公式语义，交给用户手动改写，不提供自动修复
+                        continue;
+                    }
                     if (diag.code === 'block-gap') {
                         const lines = [];
                         for (let i = 0; i < doc.lineCount; i++) lines.push(doc.lineAt(i).text);
@@ -1140,6 +1268,38 @@ function activate(context) {
                 edit.replace(doc.uri, new vscode.Range(it.start, 0, it.end, lines[it.end].length), it.text);
                 nNorm++;
             }
+            let nBlockMd = 0;
+            for (const it of scanBlockConflicts(lines)) {
+                if (it.kind === 'blank') {
+                    if (it.line + 1 < doc.lineCount) {
+                        edit.delete(doc.uri, new vscode.Range(it.line, 0, it.line + 1, 0));
+                    } else {
+                        edit.delete(doc.uri, new vscode.Range(it.line, 0, it.line, lines[it.line].length));
+                    }
+                    nBlockMd++;
+                    continue;
+                }
+                if (it.kind === 'setext-eq') {
+                    const mark = lines[it.line].trim();
+                    const prev = it.line > 0 ? lines[it.line - 1] : '';
+                    const next = it.line + 1 < lines.length ? lines[it.line + 1] : '';
+                    if (prev.trim() && prev.trim() !== '$$') {
+                        edit.replace(
+                            doc.uri,
+                            new vscode.Range(it.line - 1, prev.length, it.line, lines[it.line].length),
+                            mark
+                        );
+                        nBlockMd++;
+                    } else if (next.trim() && next.trim() !== '$$') {
+                        edit.replace(
+                            doc.uri,
+                            new vscode.Range(it.line, 0, it.line + 1, next.length),
+                            mark + next
+                        );
+                        nBlockMd++;
+                    }
+                }
+            }
             let nDetails = 0;
             for (const it of scanDetails(lines).issues) {
                 const text = detailsReplacement(lines, it.start, it.end);
@@ -1147,7 +1307,7 @@ function activate(context) {
                 edit.replace(doc.uri, new vscode.Range(it.start, 0, it.end, lines[it.end].length), text);
                 nDetails++;
             }
-            if (!used.size && !nDetails && !nGap && !nNum && !nNorm) {
+            if (!used.size && !nDetails && !nGap && !nNum && !nNorm && !nBlockMd) {
                 vscode.window.showInformationMessage('没有需要修复的地方。');
                 return;
             }
@@ -1158,6 +1318,7 @@ function activate(context) {
             if (nGap) bits.push(`补 ${nGap} 处块级空行`);
             if (nNum) bits.push(`给 ${nNum} 处编号项前补空行`);
             if (nNorm) bits.push(`改写 ${nNorm} 处范数写法`);
+            if (nBlockMd) bits.push(`修正 ${nBlockMd} 处公式块内的 Markdown 冲突`);
             vscode.window.showInformationMessage(ok ? `已${bits.join('，')}。` : '修复失败。');
         }),
         vscode.commands.registerCommand('githubMathLint.verifyWithGitHub', () => {
@@ -1220,5 +1381,5 @@ function deactivate() {
 module.exports = {
     activate,
     deactivate,
-    _internal: { scanLine, findMath, inlineMask, masksFor, insertPositions, scanEmphasis, splitCells, collectPositions, scanDetails, detailsReplacement, scanBlockSpacing, scanTex, scanInnerSpace, scanBlockHtml, scanNumberedBreak, scanNormBars }
+    _internal: { scanLine, findMath, inlineMask, masksFor, insertPositions, scanEmphasis, splitCells, collectPositions, scanDetails, detailsReplacement, scanBlockSpacing, scanTex, scanInnerSpace, scanBlockHtml, scanNumberedBreak, scanNormBars, scanBlockConflicts, blockConflictKind }
 };
