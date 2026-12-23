@@ -471,6 +471,143 @@ function scanNumberedBreak(lines) {
     return out;
 }
 
+function quoteSplit(line) {
+    let level = 0;
+    let rest = line;
+    while (true) {
+        const m = /^ {0,3}> ?/.exec(rest);
+        if (!m) break;
+        level++;
+        rest = rest.slice(m[0].length);
+    }
+    return { level, rest };
+}
+
+const BR_TAG_END = /<br\s*\/?>\s*$/i;
+
+// GitHub（CommonMark）把同一段里的普通换行当软换行，渲染时折成一行（空格连接），
+// 正文和 `>` 引用块都一样。同一段内想换行必须行尾写 <br>（或两个空格 / 反斜杠），
+// 想分段则要空行（引用块里是单独一行 `>`）。这里找出会被折叠的相邻两行。
+function scanSoftBreaks(lines) {
+    const out = [];
+    const n = lines.length;
+    const info = new Array(n);
+    let start = 0;
+    if (n && /^---[ \t]*$/.test(lines[0])) {
+        let j = 1;
+        while (j < n && !/^---[ \t]*$/.test(lines[j])) j++;
+        if (j < n) start = j + 1;
+    }
+    let fence = null;
+    let inMath = false;
+    let raw = null;
+    let htmlBlock = false;
+    for (let i = 0; i < n; i++) {
+        const line = lines[i];
+        if (i < start) {
+            info[i] = { skip: true };
+            continue;
+        }
+        const fm = /^[ \t]*(`{3,}|~{3,})/.exec(line);
+        if (fence === null && fm) {
+            fence = fm[1];
+            info[i] = { skip: true };
+            continue;
+        }
+        if (fence !== null) {
+            if (fm && fm[1][0] === fence[0] && fm[1].length >= fence.length) fence = null;
+            info[i] = { skip: true };
+            continue;
+        }
+        if (raw) {
+            info[i] = { skip: true };
+            if (line.toLowerCase().includes('</' + raw + '>')) raw = null;
+            continue;
+        }
+        if (htmlBlock) {
+            if (!line.trim()) {
+                htmlBlock = false;
+                info[i] = { blank: true };
+            } else {
+                info[i] = { skip: true };
+            }
+            continue;
+        }
+        const rawStart = /^ {0,3}<(style|script|pre|textarea)(?=[\s>]|$)/i.exec(line);
+        if (rawStart) {
+            info[i] = { skip: true };
+            const tag = rawStart[1].toLowerCase();
+            if (!line.toLowerCase().includes('</' + tag + '>')) raw = tag;
+            continue;
+        }
+        if (
+            /^ {0,3}<!--/.test(line) ||
+            /^ {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[\s/>]|$)/i.test(
+                line
+            )
+        ) {
+            htmlBlock = true;
+            info[i] = { skip: true };
+            continue;
+        }
+        const t = line.trim();
+        if (t === '$$') {
+            inMath = !inMath;
+            info[i] = { skip: true };
+            continue;
+        }
+        if (inMath) {
+            info[i] = { skip: true };
+            continue;
+        }
+        if (!t) {
+            info[i] = { blank: true };
+            continue;
+        }
+        const q = quoteSplit(line);
+        const content = q.rest;
+        if (!content.trim()) {
+            info[i] = { blank: true };
+            continue;
+        }
+        if (
+            /^\$\$/.test(content.trimStart()) ||
+            /^ {4,}\S/.test(content) ||
+            /^\t/.test(content) ||
+            /^ {0,3}(?:<!--|<\/?[A-Za-z])/.test(content) ||
+            /^ {0,3}\|/.test(content) ||
+            /^ {0,3}#{1,6}(?:[ \t]|$)/.test(content) ||
+            /^ {0,3}=+[ \t]*$/.test(content) ||
+            /^ {0,3}-+[ \t]*$/.test(content) ||
+            /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(content) ||
+            /^ {0,3}\[[^\]]+\]:[ \t]+\S/.test(content)
+        ) {
+            info[i] = { skip: true };
+            continue;
+        }
+        info[i] = {
+            quote: q.level,
+            listItem: /^ {0,3}(?:[-+*]|\d+[.)])(?:[ \t]+\S|[ \t]*$)/.test(content),
+            text: content.trim()
+        };
+    }
+    for (let i = 0; i + 1 < n; i++) {
+        const a = info[i];
+        const b = info[i + 1];
+        if (!a || !b || a.skip || b.skip || a.blank || b.blank) continue;
+        // b 的引用层数更深说明是新的引用块（能中断段落）；相同层数是普通软换行，
+        // a 更深是引用块的惰性续行（CommonMark 会把它并进引用段落里），都算折叠。
+        if (b.quote > a.quote) continue;
+        if (b.listItem) continue;
+        const raw = lines[i];
+        if (BR_TAG_END.test(raw)) continue;
+        if (/ {2,}$/.test(raw)) continue;
+        if (/(?:^|[^\\])(?:\\\\)*\\\s*$/.test(raw)) continue;
+        out.push({ line: i, quote: a.quote });
+    }
+    return out;
+}
+
 function scanTex(lines) {
     const out = [];
     let i = 0;
@@ -774,6 +911,23 @@ function refresh(doc) {
         out.push(d);
     }
 
+    if (cfg.get('checkSoftBreaks', true)) {
+        for (const it of scanSoftBreaks(lines)) {
+            const msg =
+                it.quote > 0
+                    ? 'GitHub 会把这两行折成一段（引用块里的普通换行不算换行）。要换行：行末加 <br>（推荐，间距紧）；要分段：两条之间留一行单独的 >'
+                    : 'GitHub 会把这两行折成一段（普通换行不算换行）。要换行：行末加 <br>（推荐，间距紧）；要分段：中间留空行';
+            const d = new vscode.Diagnostic(
+                new vscode.Range(it.line, 0, it.line, lines[it.line].length),
+                msg,
+                vscode.DiagnosticSeverity.Warning
+            );
+            d.source = SOURCE;
+            d.code = 'softbreak';
+            out.push(d);
+        }
+    }
+
     const details = scanDetails(lines);
     for (const it of details.issues) {
         const d = new vscode.Diagnostic(
@@ -843,6 +997,7 @@ function kindLabel(code) {
     if (code === 'numbreak') return '编号项';
     if (code === 'norm') return '范数';
     if (code === 'blockmd') return '块内标记';
+    if (code === 'softbreak') return '换行';
     return '问题';
 }
 
@@ -1178,6 +1333,34 @@ function activate(context) {
                         });
                         continue;
                     }
+                    if (diag.code === 'softbreak') {
+                        const lines = [];
+                        for (let i = 0; i < doc.lineCount; i++) lines.push(doc.lineAt(i).text);
+                        const it = scanSoftBreaks(lines).find((x) => x.line === ln);
+                        if (!it) continue;
+                        const text = lines[ln];
+                        const editBr = new vscode.WorkspaceEdit();
+                        editBr.insert(doc.uri, new vscode.Position(ln, text.length), '<br>');
+                        actions.push({
+                            title: '行尾加 <br>（段内换行，间距紧凑）',
+                            kind: vscode.CodeActionKind.QuickFix,
+                            diagnostics: [diag],
+                            edit: editBr,
+                            isPreferred: true
+                        });
+                        if (ln + 1 < doc.lineCount) {
+                            const editPa = new vscode.WorkspaceEdit();
+                            const sep = it.quote > 0 ? '> '.repeat(it.quote).trimEnd() : '';
+                            editPa.insert(doc.uri, new vscode.Position(ln + 1, 0), sep + '\n');
+                            actions.push({
+                                title: it.quote > 0 ? '拆成两段（中间加一行单独的 >）' : '拆成两段（中间留空行）',
+                                kind: vscode.CodeActionKind.QuickFix,
+                                diagnostics: [diag],
+                                edit: editPa
+                            });
+                        }
+                        continue;
+                    }
                     if (diag.code === 'details') {
                         const lines = [];
                         for (let i = 0; i < doc.lineCount; i++) lines.push(doc.lineAt(i).text);
@@ -1307,7 +1490,14 @@ function activate(context) {
                 edit.replace(doc.uri, new vscode.Range(it.start, 0, it.end, lines[it.end].length), text);
                 nDetails++;
             }
-            if (!used.size && !nDetails && !nGap && !nNum && !nNorm && !nBlockMd) {
+            let nBr = 0;
+            if (vscode.workspace.getConfiguration('githubMathLint').get('checkSoftBreaks', true)) {
+                for (const it of scanSoftBreaks(lines)) {
+                    edit.insert(doc.uri, new vscode.Position(it.line, lines[it.line].length), '<br>');
+                    nBr++;
+                }
+            }
+            if (!used.size && !nDetails && !nGap && !nNum && !nNorm && !nBlockMd && !nBr) {
                 vscode.window.showInformationMessage('没有需要修复的地方。');
                 return;
             }
@@ -1319,6 +1509,7 @@ function activate(context) {
             if (nNum) bits.push(`给 ${nNum} 处编号项前补空行`);
             if (nNorm) bits.push(`改写 ${nNorm} 处范数写法`);
             if (nBlockMd) bits.push(`修正 ${nBlockMd} 处公式块内的 Markdown 冲突`);
+            if (nBr) bits.push(`给 ${nBr} 处换行补 <br>`);
             vscode.window.showInformationMessage(ok ? `已${bits.join('，')}。` : '修复失败。');
         }),
         vscode.commands.registerCommand('githubMathLint.verifyWithGitHub', () => {
@@ -1381,5 +1572,5 @@ function deactivate() {
 module.exports = {
     activate,
     deactivate,
-    _internal: { scanLine, findMath, inlineMask, masksFor, insertPositions, scanEmphasis, splitCells, collectPositions, scanDetails, detailsReplacement, scanBlockSpacing, scanTex, scanInnerSpace, scanBlockHtml, scanNumberedBreak, scanNormBars, scanBlockConflicts, blockConflictKind }
+    _internal: { scanLine, findMath, inlineMask, masksFor, insertPositions, scanEmphasis, splitCells, collectPositions, scanDetails, detailsReplacement, scanBlockSpacing, scanTex, scanInnerSpace, scanBlockHtml, scanNumberedBreak, scanNormBars, scanBlockConflicts, blockConflictKind, scanSoftBreaks, quoteSplit }
 };

@@ -1,8 +1,8 @@
 {
   "name": "github-math-lint",
   "displayName": "GitHub Math Lint",
-  "description": "检查不会被 GitHub 渲染的 Markdown 公式：$ 边界、$$ 块空行、下划线强调、\\lVert 范数、反斜杠命令等；支持一键修复与 GitHub API 校验。",
-  "version": "0.12.5",
+  "description": "检查不会被 GitHub 渲染的 Markdown 公式与换行折叠：$ 边界、$$ 块空行、下划线强调、\\lVert 范数、反斜杠命令、段落换行等；支持一键修复与 GitHub API 校验。",
+  "version": "0.12.6",
   "publisher": "BrBr9331",
   "license": "MIT",
   "engines": {
@@ -70,6 +70,11 @@
           "type": "boolean",
           "default": true,
           "description": "给有问题的整行加浅色底，并在右侧滚动条标出位置，便于长文档定位。"
+        },
+        "githubMathLint.checkSoftBreaks": {
+          "type": "boolean",
+          "default": true,
+          "description": "检查正文和引用块里会被 GitHub 折成一行的普通换行（行内换行默认在行尾加 <br>）。"
         }
       }
     }

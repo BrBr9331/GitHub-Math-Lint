@@ -7,7 +7,7 @@ Check Markdown math for constructs that GitHub's renderer mangles even though lo
 **Features**
 
 - Inline diagnostics, whole-line highlight, overview ruler markers, status bar counter, save-time reminder
-- Quick fixes (`Ctrl+.`): add spaces around `$`, add blank lines around `$$`, remove blank lines inside `$$` blocks, merge a lone `=` line back into a neighboring math line, convert `\|` to `\lVert...\rVert`, escape problem underscores
+- Quick fixes (`Ctrl+.`): add spaces around `$`, add blank lines around `$$`, remove blank lines inside `$$` blocks, merge a lone `=` line back into a neighboring math line, convert `\|` to `\lVert...\rVert`, escape problem underscores, add `<br>` or split paragraphs where GitHub folds soft line breaks
 - Verify a file against the real GitHub Markdown API
 - Pure local JavaScript, no dependencies, no telemetry
 
@@ -111,6 +111,28 @@ $$ 这里不渲染 $$
 
 改成行内 `$\displaystyle …$` 即可保留分式的显示体，或者把公式移到折叠块外面。
 
+**换行折叠类：**
+
+GitHub 把同一段里的普通换行当软换行，渲染成一个空格——**正文和 `>` 引用块都一样**。同一段里写了连续几行（逐句排布、小问换行、选项各占一行），推上去会挤成一行。两种规避写法：
+
+| 写法 | 效果 | 适用 |
+|---|---|---|
+| 行尾加 `<br>` | 段内硬换行，间距紧凑（**默认推荐**） | 正文段落、引用块注记、列表项内换行 |
+| 中间留空行（引用块内留单独一行 `>`） | 另起一段，段间距更大 | 确实要分段时 |
+
+```markdown
+共轭方向法第一步就是最速下降……<br>
+牛顿法在二次函数下 $H\equiv Q$……<br>
+表中的步长公式只对二次函数成立……
+
+> 第一条注记。<br>
+> 第二条注记。
+
+> 单独成段的新注记
+```
+
+插件会标出会被折叠的行，`Ctrl+.` 提供「行尾加 `<br>`」和「拆成两段」两种修复；「修复当前文件全部问题」默认按 `<br>` 处理。代码块、`$$` 块、表格、HTML 块、标题、列表标记，以及已以 `<br>` / 两个空格 / 反斜杠结尾的行不会误报；不想检查可在设置里关掉 `githubMathLint.checkSoftBreaks`。
+
 ## 用法
 
 打开 Markdown 文件即自动检查，有风险的公式会同时出现在四个地方：
@@ -122,7 +144,7 @@ $$ 这里不渲染 $$
 | 右下角状态栏 | `⚠ 公式 3`（黄底）；点一下弹出清单，选中即跳转 |
 | 保存时 | 弹一次提醒，按钮是「查看 / 不再提示」；数量没变化不重复弹 |
 
-`Ctrl+.` 可用的快速修复：补空格、**在公式块前后补空行**、**删掉公式块内空行**、**把独占一行的 `=` 拼回相邻公式行**、把 `<details>` 里的 `$$` 改成行内 `$\displaystyle …$`。
+`Ctrl+.` 可用的快速修复：补空格、**在公式块前后补空行**、**删掉公式块内空行**、**把独占一行的 `=` 拼回相邻公式行**、把 `<details>` 里的 `$$` 改成行内 `$\displaystyle …$`、给会被 GitHub 折叠的行加 `<br>` 或拆成两段。
 
 - `Ctrl+.` → 「补空格，让 GitHub 渲染这个公式」
 - 命令面板 → 「公式检查：列出当前文件的问题（可跳转）」
@@ -136,6 +158,7 @@ $$ 这里不渲染 $$
 | `githubMathLint.enable` | true | 打开文件时自动检查 |
 | `githubMathLint.alertOnSave` | true | 保存时弹提醒 |
 | `githubMathLint.highlightLines` | true | 整行浅底 + 滚动条标记 |
+| `githubMathLint.checkSoftBreaks` | true | 检查正文/引用块里会被 GitHub 折成一行的普通换行 |
 | `githubMathLint.ignoreGlobs` | [] | 不检查的文件通配符 |
 | `githubMathLint.githubToken` | 空 | 调用 GitHub API 校验时使用 |
 
