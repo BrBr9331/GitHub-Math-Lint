@@ -124,6 +124,41 @@ function scanEmphasis(line, mask) {
     return out;
 }
 
+function scanBoldSpace(line, mask) {
+    const spans = findMath(line, mask);
+    const ext = mask.slice();
+    for (const m of spans) for (let k = m.start; k <= m.end; k++) ext[k] = true;
+    const out = [];
+    for (const [s0, s1] of splitCells(line)) {
+        const marks = [];
+        for (let i = s0; i + 1 < s1; i++) {
+            if (ext[i] || line[i] !== '*') continue;
+            let j = i;
+            while (j < s1 && line[j] === '*' && !ext[j]) j++;
+            if (j - i === 2) marks.push(i);
+            i = j - 1;
+        }
+        if (!marks.length || marks.length % 2 !== 0) continue;
+        for (let k = 0; k + 1 < marks.length; k += 2) {
+            const open = marks[k];
+            const close = marks[k + 1];
+            const inner = line.slice(open + 2, close);
+            if (!inner.trim()) continue;
+            const spaceAfter = /^\s/.test(inner);
+            const spaceBefore = /\s$/.test(inner);
+            if (!spaceAfter && !spaceBefore) continue;
+            out.push({
+                start: open,
+                end: close + 2,
+                spaceAfter,
+                spaceBefore,
+                fixed: '**' + inner.trim() + '**'
+            });
+        }
+    }
+    return out;
+}
+
 function scanDetails(lines) {
     const inside = new Array(lines.length).fill(false);
     const opened = [];
@@ -831,6 +866,17 @@ function refresh(doc) {
             d.code = 'emphasis';
             out.push(d);
         }
+        for (const it of scanBoldSpace(lines[i], masks[i].mask)) {
+            const range = new vscode.Range(i, it.start, i, it.end);
+            const d = new vscode.Diagnostic(
+                range,
+                '加粗符 ** 内侧有空格，加粗失效（GitHub 和本地预览都会原样显示 **）；把 ** 与内容之间的空格删掉，写成 **内容**',
+                vscode.DiagnosticSeverity.Warning
+            );
+            d.source = SOURCE;
+            d.code = 'boldspace';
+            out.push(d);
+        }
     }
 
     for (const ln of scanBlockHtml(lines)) {
@@ -998,6 +1044,7 @@ function kindLabel(code) {
     if (code === 'norm') return '范数';
     if (code === 'blockmd') return '块内标记';
     if (code === 'softbreak') return '换行';
+    if (code === 'boldspace') return '加粗';
     return '问题';
 }
 
@@ -1361,6 +1408,23 @@ function activate(context) {
                         }
                         continue;
                     }
+                    if (diag.code === 'boldspace') {
+                        const text = doc.lineAt(ln).text;
+                        const it = scanBoldSpace(text, inlineMask(text)).find(
+                            (x) => x.start === diag.range.start.character
+                        );
+                        if (!it) continue;
+                        const edit = new vscode.WorkspaceEdit();
+                        edit.replace(doc.uri, new vscode.Range(ln, it.start, ln, it.end), it.fixed);
+                        actions.push({
+                            title: '删掉 ** 内侧的空格',
+                            kind: vscode.CodeActionKind.QuickFix,
+                            diagnostics: [diag],
+                            edit,
+                            isPreferred: true
+                        });
+                        continue;
+                    }
                     if (diag.code === 'details') {
                         const lines = [];
                         for (let i = 0; i < doc.lineCount; i++) lines.push(doc.lineAt(i).text);
@@ -1497,7 +1561,16 @@ function activate(context) {
                     nBr++;
                 }
             }
-            if (!used.size && !nDetails && !nGap && !nNum && !nNorm && !nBlockMd && !nBr) {
+            let nBold = 0;
+            const boldMasks = masksFor(lines);
+            for (let i = 0; i < lines.length; i++) {
+                if (boldMasks[i].skip) continue;
+                for (const it of scanBoldSpace(lines[i], boldMasks[i].mask)) {
+                    edit.replace(doc.uri, new vscode.Range(i, it.start, i, it.end), it.fixed);
+                    nBold++;
+                }
+            }
+            if (!used.size && !nDetails && !nGap && !nNum && !nNorm && !nBlockMd && !nBr && !nBold) {
                 vscode.window.showInformationMessage('没有需要修复的地方。');
                 return;
             }
@@ -1510,6 +1583,7 @@ function activate(context) {
             if (nNorm) bits.push(`改写 ${nNorm} 处范数写法`);
             if (nBlockMd) bits.push(`修正 ${nBlockMd} 处公式块内的 Markdown 冲突`);
             if (nBr) bits.push(`给 ${nBr} 处换行补 <br>`);
+            if (nBold) bits.push(`删掉 ${nBold} 处加粗符内侧的空格`);
             vscode.window.showInformationMessage(ok ? `已${bits.join('，')}。` : '修复失败。');
         }),
         vscode.commands.registerCommand('githubMathLint.verifyWithGitHub', () => {
@@ -1572,5 +1646,5 @@ function deactivate() {
 module.exports = {
     activate,
     deactivate,
-    _internal: { scanLine, findMath, inlineMask, masksFor, insertPositions, scanEmphasis, splitCells, collectPositions, scanDetails, detailsReplacement, scanBlockSpacing, scanTex, scanInnerSpace, scanBlockHtml, scanNumberedBreak, scanNormBars, scanBlockConflicts, blockConflictKind, scanSoftBreaks, quoteSplit }
+    _internal: { scanLine, findMath, inlineMask, masksFor, insertPositions, scanEmphasis, scanBoldSpace, splitCells, collectPositions, scanDetails, detailsReplacement, scanBlockSpacing, scanTex, scanInnerSpace, scanBlockHtml, scanNumberedBreak, scanNormBars, scanBlockConflicts, blockConflictKind, scanSoftBreaks, quoteSplit }
 };
