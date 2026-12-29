@@ -124,6 +124,18 @@ function scanEmphasis(line, mask) {
     return out;
 }
 
+const BOLD_ASCII_PUNCT = '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~';
+function isBoldPunct(ch) {
+    if (!ch) return false;
+    if (BOLD_ASCII_PUNCT.indexOf(ch) !== -1) return true;
+    return /\p{P}/u.test(ch);
+}
+function isBoldWs(ch) {
+    return !ch || /\s/.test(ch);
+}
+
+// CommonMark 的加粗开符/闭符判定（flanking）：
+// 开符 ** 左侧是非空白、非标点时，后面不能紧跟标点（如 ⭐**$...）；闭符 ** 同理。
 function scanBoldSpace(line, mask) {
     const spans = findMath(line, mask);
     const ext = mask.slice();
@@ -144,19 +156,50 @@ function scanBoldSpace(line, mask) {
             const close = marks[k + 1];
             const inner = line.slice(open + 2, close);
             if (!inner.trim()) continue;
-            const spaceAfter = /^\s/.test(inner);
-            const spaceBefore = /\s$/.test(inner);
-            if (!spaceAfter && !spaceBefore) continue;
-            out.push({
-                start: open,
-                end: close + 2,
-                spaceAfter,
-                spaceBefore,
-                fixed: '**' + inner.trim() + '**'
-            });
+            const prev = open > 0 ? line[open - 1] : '';
+            const next = close + 2 < line.length ? line[close + 2] : '';
+            const spaceAfter = isBoldWs(inner[0]);
+            const spaceBefore = isBoldWs(inner[inner.length - 1]);
+            const leftPunct =
+                !spaceAfter && isBoldPunct(inner[0]) && !isBoldWs(prev) && !isBoldPunct(prev);
+            const rightPunct =
+                !spaceBefore &&
+                isBoldPunct(inner[inner.length - 1]) &&
+                !isBoldWs(next) &&
+                !isBoldPunct(next);
+            if (!spaceAfter && !spaceBefore && !leftPunct && !rightPunct) continue;
+            let fixed = '**' + inner.trim() + '**';
+            if (leftPunct) fixed = ' ' + fixed;
+            if (rightPunct) fixed = fixed + ' ';
+            out.push({ start: open, end: close + 2, spaceAfter, spaceBefore, leftPunct, rightPunct, fixed });
         }
     }
     return out;
+}
+
+function boldFixHints(it) {
+    const hints = [];
+    if (it.spaceAfter || it.spaceBefore) hints.push('删掉 ** 内侧的空格');
+    if (it.leftPunct) hints.push('在 ** 前加一个空格（如 ⭐ **$...）');
+    if (it.rightPunct) hints.push('在 ** 后加一个空格（如 **$...** 是）');
+    return hints;
+}
+
+function boldMessage(it) {
+    const why = [];
+    if (it.spaceAfter || it.spaceBefore) why.push('** 内侧有空格');
+    if (it.leftPunct) why.push('** 前紧贴文字或符号、后面紧跟标点（如 ⭐**$...），不构成加粗开符');
+    if (it.rightPunct) why.push('** 前是标点、后面紧跟文字（如 **$...**是），不构成加粗闭符');
+    return `加粗失效（${why.join('；')}），GitHub 和本地预览都会原样显示 **；${boldFixHints(it).join('，')}`;
+}
+
+function boldTitle(it) {
+    if (it.spaceAfter || it.spaceBefore) {
+        if (!it.leftPunct && !it.rightPunct) return '删掉 ** 内侧的空格';
+    }
+    if (it.leftPunct && !it.rightPunct && !it.spaceAfter && !it.spaceBefore) return '在 ** 前加一个空格';
+    if (it.rightPunct && !it.leftPunct && !it.spaceAfter && !it.spaceBefore) return '在 ** 后加一个空格';
+    return '修正 ** 的边界';
 }
 
 function scanDetails(lines) {
@@ -868,11 +911,7 @@ function refresh(doc) {
         }
         for (const it of scanBoldSpace(lines[i], masks[i].mask)) {
             const range = new vscode.Range(i, it.start, i, it.end);
-            const d = new vscode.Diagnostic(
-                range,
-                '加粗符 ** 内侧有空格，加粗失效（GitHub 和本地预览都会原样显示 **）；把 ** 与内容之间的空格删掉，写成 **内容**',
-                vscode.DiagnosticSeverity.Warning
-            );
+            const d = new vscode.Diagnostic(range, boldMessage(it), vscode.DiagnosticSeverity.Warning);
             d.source = SOURCE;
             d.code = 'boldspace';
             out.push(d);
@@ -1417,7 +1456,7 @@ function activate(context) {
                         const edit = new vscode.WorkspaceEdit();
                         edit.replace(doc.uri, new vscode.Range(ln, it.start, ln, it.end), it.fixed);
                         actions.push({
-                            title: '删掉 ** 内侧的空格',
+                            title: boldTitle(it),
                             kind: vscode.CodeActionKind.QuickFix,
                             diagnostics: [diag],
                             edit,
@@ -1583,7 +1622,7 @@ function activate(context) {
             if (nNorm) bits.push(`改写 ${nNorm} 处范数写法`);
             if (nBlockMd) bits.push(`修正 ${nBlockMd} 处公式块内的 Markdown 冲突`);
             if (nBr) bits.push(`给 ${nBr} 处换行补 <br>`);
-            if (nBold) bits.push(`删掉 ${nBold} 处加粗符内侧的空格`);
+            if (nBold) bits.push(`修正 ${nBold} 处加粗失效`);
             vscode.window.showInformationMessage(ok ? `已${bits.join('，')}。` : '修复失败。');
         }),
         vscode.commands.registerCommand('githubMathLint.verifyWithGitHub', () => {
@@ -1646,5 +1685,5 @@ function deactivate() {
 module.exports = {
     activate,
     deactivate,
-    _internal: { scanLine, findMath, inlineMask, masksFor, insertPositions, scanEmphasis, scanBoldSpace, splitCells, collectPositions, scanDetails, detailsReplacement, scanBlockSpacing, scanTex, scanInnerSpace, scanBlockHtml, scanNumberedBreak, scanNormBars, scanBlockConflicts, blockConflictKind, scanSoftBreaks, quoteSplit }
+    _internal: { scanLine, findMath, inlineMask, masksFor, insertPositions, scanEmphasis, scanBoldSpace, boldTitle, boldMessage, splitCells, collectPositions, scanDetails, detailsReplacement, scanBlockSpacing, scanTex, scanInnerSpace, scanBlockHtml, scanNumberedBreak, scanNormBars, scanBlockConflicts, blockConflictKind, scanSoftBreaks, quoteSplit }
 };

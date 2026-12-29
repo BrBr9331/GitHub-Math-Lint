@@ -7,7 +7,7 @@ Check Markdown math for constructs that GitHub's renderer mangles even though lo
 **Features**
 
 - Inline diagnostics, whole-line highlight, overview ruler markers, status bar counter, save-time reminder
-- Quick fixes (`Ctrl+.`): add spaces around `$`, add blank lines around `$$`, remove blank lines inside `$$` blocks, merge a lone `=` line back into a neighboring math line, convert `\|` to `\lVert...\rVert`, escape problem underscores, add `<br>` or split paragraphs where GitHub folds soft line breaks, remove spaces just inside `**` that break bold
+- Quick fixes (`Ctrl+.`): add spaces around `$`, add blank lines around `$$`, remove blank lines inside `$$` blocks, merge a lone `=` line back into a neighboring math line, convert `\|` to `\lVert...\rVert`, escape problem underscores, add `<br>` or split paragraphs where GitHub folds soft line breaks, remove spaces just inside `**` and fix `**` flanking around punctuation that break bold
 - Verify a file against the real GitHub Markdown API
 - Pure local JavaScript, no dependencies, no telemetry
 
@@ -40,15 +40,15 @@ $\dot{\mathbf A} _{R,x}+\dot{\mathbf A} _{T,x}$      ← 在 } 和 _ 之间加�
 
 **加粗符类：**
 
-CommonMark 规定加粗开符 `**` 后紧跟空格、闭符 `**` 前有空格时，加粗不成立：GitHub 和本地预览都会把 `**` 原样显示、文字也不加粗。加粗里是纯公式、公式加文字还是纯文字都一样，`**` 必须直接贴住内容：
+CommonMark 判加粗看 `**` 两侧的字符，下面三种写法都会失效：GitHub 和本地预览都会把 `**` 原样显示、文字也不加粗。
 
-```markdown
-** $x$ 不是 $y$**： …      ← 开符后跟空格，显示成 ** x 不是 y**：
-**$x$ 不是 $y$**： …       ← 正确，加粗和公式都正常
-**加粗 **                  ← 闭符前有空格，同样失效
-```
+| 失效原因 | 反例 | 正例 |
+|---|---|---|
+| 内侧有空格 | `** $x$ 不是 $y$**：`、`**加粗 **` | `**$x$ 不是 $y$**：` |
+| 前紧贴文字/符号，后紧跟标点（`$`、`（`、引号） | `⭐**$\sigma_1$ 不是 $\rho(A)$**：`、`中文**“引用”**说明` | `⭐ **$\sigma_1$ 不是 $\rho(A)$**：`、`**⭐$...$**` |
+| 前是 `$`/标点，后紧跟文字 | `**$x$**是说明` | `**$x$** 是说明` |
 
-插件会标出整段加粗，`Ctrl+.` 一键删掉内侧空格；代码、公式里的 `**` 和转义的 `\*\*` 不会误报。
+插件会标出整段加粗，`Ctrl+.` 按原因给出「删掉 `**` 内侧的空格」「在 `**` 前加一个空格」「在 `**` 后加一个空格」；代码、公式里的 `**` 和转义的 `\*\*` 不会误报。
 
 **块级公式类：**
 
@@ -156,7 +156,7 @@ GitHub 把同一段里的普通换行当软换行，渲染成一个空格——*
 | 右下角状态栏 | `⚠ 公式 3`（黄底）；点一下弹出清单，选中即跳转 |
 | 保存时 | 弹一次提醒，按钮是「查看 / 不再提示」；数量没变化不重复弹 |
 
-`Ctrl+.` 可用的快速修复：补空格、**在公式块前后补空行**、**删掉公式块内空行**、**把独占一行的 `=` 拼回相邻公式行**、把 `<details>` 里的 `$$` 改成行内 `$\displaystyle …$`、给会被 GitHub 折叠的行加 `<br>` 或拆成两段、删掉 `**` 内侧导致加粗失效的空格。
+`Ctrl+.` 可用的快速修复：补空格、**在公式块前后补空行**、**删掉公式块内空行**、**把独占一行的 `=` 拼回相邻公式行**、把 `<details>` 里的 `$$` 改成行内 `$\displaystyle …$`、给会被 GitHub 折叠的行加 `<br>` 或拆成两段、删掉 `**` 内侧空格或修正 `**` 边界（前加/后加空格）让加粗生效。
 
 - `Ctrl+.` → 「补空格，让 GitHub 渲染这个公式」
 - 命令面板 → 「公式检查：列出当前文件的问题（可跳转）」
