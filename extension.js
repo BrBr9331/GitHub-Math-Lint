@@ -648,6 +648,12 @@ function scanSoftBreaks(lines) {
             info[i] = { blank: true };
             continue;
         }
+        // GitHub 提示块标题行 `> [!NOTE]`/`[!TIP]`/`[!IMPORTANT]`/`[!WARNING]`/`[!CAUTION]`：
+        // 它自成块，下面紧跟的正文本来就不是同一段，不参与折行判定。
+        if (/^\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*$/i.test(content.trim())) {
+            info[i] = { skip: true };
+            continue;
+        }
         if (
             /^\$\$/.test(content.trimStart()) ||
             /^ {4,}\S/.test(content) ||
